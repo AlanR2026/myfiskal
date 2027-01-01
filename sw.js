@@ -1,17 +1,17 @@
-const CACHE_NAME = 'myfiskal-v1';
+const CACHE_NAME = 'myfiskal-v2';
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
-  './icons/icon.svg',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './js/tax-data.js',
-  './js/tax-engine.js',
-  './js/db.js',
-  './js/ocr.js',
-  './js/app.js',
+  './icon.svg',
+  './icon-192.png',
+  './icon-512.png',
+  './tax-data.js',
+  './tax-engine.js',
+  './db.js',
+  './ocr.js',
+  './app.js',
 ];
 
 self.addEventListener('install', (event) => {
