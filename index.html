@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f766e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="MyFiskal" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="description" content="Personal Malaysia LHDN Form BE tax relief tracker, receipt vault with offline OCR, and real-time tax estimator." />
+  <title>MyFiskal — Malaysia Tax &amp; Relief Tracker</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Desktop Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">MF</div>
+        <div class="brand-text">
+          <strong>MyFiskal</strong>
+          <span>Personal Form BE Tracker</span>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="desktopNav" aria-label="Primary"></nav>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-primary" id="sidebarScanBtn" style="width:100%">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+          Scan Receipt
+        </button>
+        <div class="privacy-pill">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>100% stored locally on device</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="mobile-brand">
+            <div class="brand-mark" style="width:30px;height:30px;font-size:12px;border-radius:9px;">MF</div>
+          </div>
+          <div>
+            <h1 class="page-title" id="pageTitle">Dashboard</h1>
+            <p class="page-subtitle" id="pageSubtitle">YA 2026 Form BE overview</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <select id="yearSelect" class="year-select" aria-label="Year of Assessment">
+            <option value="2025">YA 2025</option>
+            <option value="2026" selected>YA 2026</option>
+            <option value="2027">YA 2027</option>
+          </select>
+          <button class="btn-icon" id="themeToggleBtn" title="Toggle Dark Mode" aria-label="Toggle Dark Mode"></button>
+          <button class="btn btn-primary btn-sm hide-mobile" id="topAddBtn">+ Add Relief</button>
+        </div>
+      </header>
+
+      <main class="content" id="viewRoot"></main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav" id="mobileNav" aria-label="Mobile navigation"></nav>
+
+  <!-- Add / Edit Entry & Receipt Scanner Modal -->
+  <div class="modal-backdrop" id="entryModal" role="dialog" aria-modal="true" aria-labelledby="entryModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="entryModalTitle">Add Relief / Scan Receipt</h3>
+        <button class="btn-icon" data-close-modal="entryModal" aria-label="Close">✕</button>
+      </div>
+      <form id="entryForm" class="modal-body">
+        <input type="hidden" id="entryId" />
+
+        <!-- Receipt Upload + OCR -->
+        <div class="dropzone" id="receiptDropzone">
+          <input type="file" id="receiptFileInput" accept="image/*,application/pdf" capture="environment" hidden />
+          <div id="dropzoneIdle">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+            <div style="font-weight:700;margin-top:6px;">Tap to snap or upload receipt photo</div>
+            <div class="field-hint">Auto-reads RM total, date &amp; suggests LHDN category (built-in OCR)</div>
+          </div>
+          <div id="dropzonePreview" style="display:none;">
+            <img id="receiptPreviewImg" class="preview-img" alt="Receipt preview" />
+            <div id="receiptPdfLabel" class="badge badge-info" style="display:none;margin:8px auto;"></div>
+            <div class="row" style="justify-content:center;margin-top:10px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnRunOcr">Run OCR Auto-Read</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnChangeFile">Replace</button>
+              <button type="button" class="btn btn-danger btn-sm" id="btnRemoveFile">Remove</button>
+            </div>
+          </div>
+          <div id="ocrStatusWrap" style="display:none;margin-top:10px;text-align:left;">
+            <div class="row-between" style="font-size:12px;margin-bottom:4px;">
+              <span id="ocrStatusText">Reading receipt…</span>
+              <span id="ocrPct">0%</span>
+            </div>
+            <div class="progress"><div class="progress-fill" id="ocrBar" style="width:0%"></div></div>
+          </div>
+        </div>
+
+        <div class="grid grid-2">
+          <div class="field">
+            <label for="entryCategory">LHDN Relief Category</label>
+            <select id="entryCategory" class="select" required></select>
+          </div>
+          <div class="field">
+            <label for="entryYear">Tax Year</label>
+            <select id="entryYear" class="select" required>
+              <option value="2025">YA 2025</option>
+              <option value="2026">YA 2026</option>
+              <option value="2027">YA 2027</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-2">
+          <div class="field">
+            <label for="entryAmount">Amount (RM)</label>
+            <div class="input-prefix">
+              <span>RM</span>
+              <input type="number" step="0.01" min="0.01" id="entryAmount" class="input" placeholder="0.00" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="entryDate">Receipt Date</label>
+            <input type="date" id="entryDate" class="input" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="entryMerchant">Merchant / Provider</label>
+          <input type="text" id="entryMerchant" class="input" placeholder="e.g. Popular Bookstore, Unifi, AIA, Decathlon" />
+        </div>
+
+        <div class="field">
+          <label for="entryDesc">Notes / Description (optional)</label>
+          <textarea id="entryDesc" class="textarea" rows="2" placeholder="Item details for future LHDN audit reference…"></textarea>
+        </div>
+
+        <div class="field-hint" id="entryCategoryHint"></div>
+
+        <div class="modal-footer" style="padding:8px 0 0;border-top:none;">
+          <button type="button" class="btn btn-secondary" data-close-modal="entryModal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="entrySaveBtn">Save Entry</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Receipt Viewer Modal -->
+  <div class="modal-backdrop" id="viewerModal" role="dialog" aria-modal="true" aria-label="Receipt viewer">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3 id="viewerTitle">Receipt Preview</h3>
+        <button class="btn-icon" data-close-modal="viewerModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" id="viewerBody"></div>
+      <div class="modal-footer">
+        <a class="btn btn-secondary" id="viewerDownload" download="receipt.jpg">Download</a>
+        <button class="btn btn-primary" data-close-modal="viewerModal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
