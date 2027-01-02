@@ -1392,8 +1392,9 @@ async function openEntryModal({ entry = null, categoryId = '', triggerFile = fal
 
   document.getElementById('entryModal').classList.add('open');
 
+  // Show the 3-option picker (Take Photo / Photo Library / Upload PDF) instead of forcing one picker on iOS
   if (triggerFile) {
-    setTimeout(() => document.getElementById('receiptFileInput').click(), 120);
+    document.getElementById('btnPickCamera')?.focus();
   }
 }
 
@@ -1582,11 +1583,30 @@ function initStaticControls() {
     });
   });
 
-  // Dropzone events
+  // Dropzone events (separate Camera, Photo Library & PDF/File inputs for iOS!)
   const dz = document.getElementById('receiptDropzone');
-  const fi = document.getElementById('receiptFileInput');
-  document.getElementById('dropzoneIdle').addEventListener('click', () => fi.click());
-  document.getElementById('btnChangeFile').addEventListener('click', () => fi.click());
+  const camInput = document.getElementById('receiptCameraInput');
+  const photoInput = document.getElementById('receiptPhotoInput');
+  const fileInput = document.getElementById('receiptFileInput');
+
+  const wirePicker = (input) => {
+    input.addEventListener('change', (e) => {
+      if (e.target.files?.[0]) handleSelectedReceiptFile(e.target.files[0]);
+      e.target.value = '';
+    });
+  };
+  wirePicker(camInput);
+  wirePicker(photoInput);
+  wirePicker(fileInput);
+
+  document.getElementById('btnPickCamera').addEventListener('click', (e) => { e.stopPropagation(); camInput.click(); });
+  document.getElementById('btnPickPhoto').addEventListener('click', (e) => { e.stopPropagation(); photoInput.click(); });
+  document.getElementById('btnPickFile').addEventListener('click', (e) => { e.stopPropagation(); fileInput.click(); });
+  document.getElementById('btnChangeFile').addEventListener('click', () => {
+    // Show the 3-button picker so user can switch between Camera, Photos, or PDF/File
+    document.getElementById('dropzonePreview').style.display = 'none';
+    document.getElementById('dropzoneIdle').style.display = 'block';
+  });
   document.getElementById('btnRemoveFile').addEventListener('click', () => {
     state.modalReceipt = null;
     setModalPreview(null);
@@ -1595,10 +1615,6 @@ function initStaticControls() {
   document.getElementById('btnRunOcr').addEventListener('click', async () => {
     const src = state.modalReceipt?.dataUrl || document.getElementById('receiptPreviewImg').src;
     if (src) await executeOcrOnModalImage(src);
-  });
-  fi.addEventListener('change', (e) => {
-    if (e.target.files?.[0]) handleSelectedReceiptFile(e.target.files[0]);
-    e.target.value = '';
   });
 
   dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });

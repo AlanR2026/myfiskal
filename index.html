@@ -84,16 +84,23 @@
 
         <!-- Receipt Upload + OCR -->
         <div class="dropzone" id="receiptDropzone">
-          <input type="file" id="receiptFileInput" accept="image/*,application/pdf" capture="environment" hidden />
-          <div id="dropzoneIdle">
+          <input type="file" id="receiptCameraInput" accept="image/*" capture="environment" hidden />
+          <input type="file" id="receiptPhotoInput" accept="image/*" hidden />
+          <input type="file" id="receiptFileInput" accept="application/pdf,.pdf,image/*,.heic,.heif,.png,.jpg,.jpeg,.webp" hidden />
+          <div id="dropzoneIdle" style="cursor:default;">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
-            <div style="font-weight:700;margin-top:6px;">Tap to snap or upload receipt photo</div>
-            <div class="field-hint">Auto-reads RM total, date &amp; suggests LHDN category (built-in OCR)</div>
+            <div style="font-weight:700;margin-top:6px;">Add receipt photo or softcopy PDF</div>
+            <div class="field-hint">Images auto-read RM total, date &amp; category via built-in OCR</div>
+            <div class="row wrap" style="justify-content:center;gap:8px;margin-top:12px;">
+              <button type="button" class="btn btn-primary btn-sm" id="btnPickCamera">📷 Take Photo</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnPickPhoto">🖼 Photo Library</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnPickFile">📄 Upload PDF / File</button>
+            </div>
           </div>
           <div id="dropzonePreview" style="display:none;">
             <img id="receiptPreviewImg" class="preview-img" alt="Receipt preview" />
             <div id="receiptPdfLabel" class="badge badge-info" style="display:none;margin:8px auto;"></div>
-            <div class="row" style="justify-content:center;margin-top:10px;">
+            <div class="row wrap" style="justify-content:center;gap:6px;margin-top:10px;">
               <button type="button" class="btn btn-secondary btn-sm" id="btnRunOcr">Run OCR Auto-Read</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btnChangeFile">Replace</button>
               <button type="button" class="btn btn-danger btn-sm" id="btnRemoveFile">Remove</button>
