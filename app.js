@@ -5,13 +5,32 @@ import {
   deleteEntry,
   exportBackup,
   getAllEntries,
+  getAllProfiles,
+  getAllReceiptKeys,
   getProfile,
   getReceipt,
   getStorageEstimate,
   importBackup,
+  putRawEntry,
+  putRawProfile,
+  putRawReceipt,
   saveEntry,
   saveProfile,
 } from './db.js';
+import {
+  clearCloudConfig,
+  deleteRemoteEntry,
+  deleteRemoteReceipt,
+  fetchRemoteReceipt,
+  getCloudConfig,
+  pullRemoteState,
+  pushEntry,
+  pushProfile,
+  pushReceipt,
+  resetRemoteCloud,
+  saveCloudConfig,
+  testCloudConnection,
+} from './cloud.js';
 import { compressReceiptImage, parseMalaysianReceipt, runReceiptOCR } from './ocr.js';
 
 // ---- Icons ----
@@ -51,6 +70,8 @@ const state = {
   modalReceipt: undefined, // undefined = keep existing, null = remove, object = replace
   modalOcrText: '',
   editingEntry: null,
+  isSyncing: false,
+  syncStatus: '',
 };
 
 if (!AVAILABLE_YEARS.includes(state.year)) state.year = DEFAULT_YEAR;
@@ -101,7 +122,7 @@ function applyTheme(theme) {
   if (btn) btn.innerHTML = theme === 'dark' ? ICONS.sun : ICONS.moon;
 }
 
-// ---- Data Loading ----
+// ---- Data Loading & Cloudflare Sync ----
 async function loadData() {
   const [profile, entries, storageEst] = await Promise.all([
     getProfile(state.year),
@@ -111,6 +132,115 @@ async function loadData() {
   state.profile = profile;
   state.entries = entries;
   state.storageEst = storageEst;
+}
+
+function bgPush(promise, label) {
+  const cfg = getCloudConfig();
+  if (!cfg.enabled) return;
+  promise.catch((err) => {
+    console.warn(`Cloud ${label} failed:`, err);
+    state.syncStatus = `Pending sync (${err.message})`;
+  });
+}
+
+async function syncNow({ silent = false } = {}) {
+  const cfg = getCloudConfig();
+  if (!cfg.enabled || state.isSyncing) return;
+  if (!navigator.onLine) {
+    if (!silent) toast('Offline — changes stay safe locally');
+    return;
+  }
+
+  state.isSyncing = true;
+  state.syncStatus = 'Syncing with Cloudflare…';
+  if (!silent && state.tab === 'mytax') render();
+
+  try {
+    const [remote, localProfiles, localEntries, localReceiptKeys] = await Promise.all([
+      pullRemoteState(),
+      getAllProfiles(),
+      getAllEntries(),
+      getAllReceiptKeys(),
+    ]);
+
+    const localReceiptSet = new Set(localReceiptKeys);
+    const remoteProfileMap = new Map((remote.profiles || []).map(p => [Number(p.year), p]));
+    const localProfileMap = new Map(localProfiles.map(p => [Number(p.year), p]));
+    const remoteEntryMap = new Map((remote.entries || []).map(e => [e.id, e]));
+    const localEntryMap = new Map(localEntries.map(e => [e.id, e]));
+    const remoteReceiptMap = new Map((remote.receiptMeta || []).map(r => [r.entryId, r]));
+
+    let pulled = 0;
+    let pushed = 0;
+
+    // Merge profiles
+    for (const [yr, rp] of remoteProfileMap) {
+      const lp = localProfileMap.get(yr);
+      if (!lp || (Number(rp.updatedAt) || 0) > (Number(lp.updatedAt) || 0)) {
+        await putRawProfile(rp);
+        pulled++;
+      }
+    }
+    for (const [yr, lp] of localProfileMap) {
+      const rp = remoteProfileMap.get(yr);
+      if (!rp || (Number(lp.updatedAt) || 0) > (Number(rp.updatedAt) || 0)) {
+        await pushProfile(lp);
+        pushed++;
+      }
+    }
+
+    // Merge entries
+    for (const [id, re] of remoteEntryMap) {
+      const le = localEntryMap.get(id);
+      if (!le || (Number(re.updatedAt) || 0) > (Number(le.updatedAt) || 0)) {
+        await putRawEntry(re);
+        pulled++;
+      }
+    }
+    for (const [id, le] of localEntryMap) {
+      const re = remoteEntryMap.get(id);
+      if (!re || (Number(le.updatedAt) || 0) > (Number(re.updatedAt) || 0)) {
+        await pushEntry(le);
+        pushed++;
+      }
+    }
+
+    // Merge receipts (binary images/PDFs in R2)
+    for (const [entryId, meta] of remoteReceiptMap) {
+      if (!localReceiptSet.has(entryId)) {
+        const rec = await fetchRemoteReceipt(entryId, meta);
+        if (rec) {
+          await putRawReceipt(rec);
+          state.receiptThumbCache.set(entryId, rec.dataUrl);
+          pulled++;
+        }
+      }
+    }
+    for (const entryId of localReceiptSet) {
+      if (!remoteReceiptMap.has(entryId)) {
+        const le = localEntryMap.get(entryId);
+        const rec = await getReceipt(entryId);
+        if (rec && rec.dataUrl) {
+          await pushReceipt(entryId, le?.year || state.year, rec);
+          pushed++;
+        }
+      }
+    }
+
+    saveCloudConfig({ ...cfg, lastSyncAt: Date.now() });
+    state.syncStatus = '';
+    await loadData();
+    render();
+    if (!silent) {
+      toast(pulled || pushed ? `Synced (${pushed} uploaded, ${pulled} downloaded)` : 'Already up to date with Cloudflare!');
+    }
+  } catch (err) {
+    state.syncStatus = `Sync error: ${err.message}`;
+    if (!silent) toast(`Sync failed: ${err.message}`);
+    if (state.tab === 'mytax') render();
+  } finally {
+    state.isSyncing = false;
+  }
 }
 
 async function setYear(year) {
@@ -846,7 +976,7 @@ function viewMyTax(s) {
           <div class="card-header">
             <div>
               <h2 class="card-title">Backup &amp; Restore</h2>
-              <p class="card-sub">All data stays private on this device — back up anytime</p>
+              <p class="card-sub">Keep a yearly `.json` copy in iCloud Drive / PC too</p>
             </div>
           </div>
           <div class="stack" style="gap:10px;">
@@ -861,9 +991,49 @@ function viewMyTax(s) {
         </div>
       </div>
 
+      ${renderCloudCard()}
+
       <div class="banner banner-info" style="font-size:12px;">
         <div>
           <strong>Disclaimer:</strong> MyFiskal is an independent personal tracker inspired by Malaysian tax workflows. It is <strong>not affiliated with or endorsed by LHDN / MyTax</strong>. Always verify your final numbers against LHDN’s official e-Filing form and Gazette updates.
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderCloudCard() {
+  const cfg = getCloudConfig();
+  const lastStr = cfg.lastSyncAt ? new Date(cfg.lastSyncAt).toLocaleString('en-MY') : 'Never';
+  return `
+    <div class="card no-print">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Cloudflare Auto-Sync (D1 + R2)</h2>
+          <p class="card-sub">Sync receipts &amp; tax records automatically between your iPhone and PC. Local-first &amp; offline safe.</p>
+        </div>
+        <span class="badge ${cfg.enabled ? 'badge-success' : 'badge-neutral'}">${cfg.enabled ? 'Connected' : 'Local Only'}</span>
+      </div>
+      <div class="grid grid-2" style="gap:12px;">
+        <div class="field">
+          <label for="cloudUrlInput">Worker URL</label>
+          <input type="url" id="cloudUrlInput" class="input" placeholder="https://myfiskal-sync.yourname.workers.dev" value="${esc(cfg.url)}" />
+        </div>
+        <div class="field">
+          <label for="cloudPassInput">Private Sync Passcode</label>
+          <input type="password" id="cloudPassInput" class="input" placeholder="Same as SYNC_PASSCODE secret" value="${esc(cfg.passcode)}" />
+        </div>
+      </div>
+      <div class="row-between wrap mt-12" style="gap:10px;">
+        <div class="field-hint">
+          ${state.syncStatus ? esc(state.syncStatus) : `Last synced: <strong>${esc(lastStr)}</strong>`}
+        </div>
+        <div class="row wrap" style="gap:8px;">
+          ${cfg.enabled ? `
+            <button class="btn btn-secondary btn-sm" id="btnCloudSyncNow">${state.isSyncing ? 'Syncing…' : 'Sync Now'}</button>
+            <button class="btn btn-danger btn-sm" id="btnCloudDisconnect">Disconnect</button>
+          ` : ''}
+          <button class="btn btn-primary btn-sm" id="btnCloudConnect">${cfg.enabled ? 'Update & Test' : 'Connect & Sync'}</button>
         </div>
       </div>
     </div>
@@ -912,6 +1082,7 @@ function bindViewEvents(summary) {
       if (!confirm('Delete this entry and its stored receipt?')) return;
       await deleteEntry(id);
       state.receiptThumbCache.delete(id);
+      bgPush(deleteRemoteEntry(id), 'entry delete');
       await loadData();
       toast('Entry deleted');
       render();
@@ -980,14 +1151,16 @@ function bindViewEvents(summary) {
   const queueProfileSave = () => {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
-      await saveProfile(state.profile);
+      const saved = await saveProfile(state.profile);
+      bgPush(pushProfile(saved), 'profile');
     }, 180);
   };
   document.querySelectorAll('[data-profile-num]').forEach(inp => {
     inp.addEventListener('change', async (e) => {
       const key = e.target.getAttribute('data-profile-num');
       state.profile[key] = Math.max(0, parseFloat(e.target.value) || 0);
-      await saveProfile(state.profile);
+      const saved = await saveProfile(state.profile);
+      bgPush(pushProfile(saved), 'profile');
       render();
     });
   });
@@ -995,7 +1168,8 @@ function bindViewEvents(summary) {
     inp.addEventListener('change', async (e) => {
       const key = e.target.getAttribute('data-profile-int');
       state.profile[key] = Math.max(0, Math.floor(parseInt(e.target.value, 10) || 0));
-      await saveProfile(state.profile);
+      const saved = await saveProfile(state.profile);
+      bgPush(pushProfile(saved), 'profile');
       render();
     });
   });
@@ -1003,8 +1177,8 @@ function bindViewEvents(summary) {
     inp.addEventListener('change', async (e) => {
       const key = e.target.getAttribute('data-profile-bool');
       state.profile[key] = e.target.checked;
-      queueProfileSave();
-      await saveProfile(state.profile);
+      const saved = await saveProfile(state.profile);
+      bgPush(pushProfile(saved), 'profile');
       render();
     });
   });
@@ -1062,11 +1236,51 @@ function bindViewEvents(summary) {
   const resetBtn = document.getElementById('btnResetAll');
   if (resetBtn) resetBtn.addEventListener('click', async () => {
     if (!confirm('Delete ALL local profiles, entries, and stored receipts? This cannot be undone unless you have a backup.')) return;
+    const cfg = getCloudConfig();
+    const alsoCloud = cfg.enabled && confirm('Also delete all synced data & receipts from Cloudflare?');
     await clearAllData();
+    if (alsoCloud) {
+      try { await resetRemoteCloud(); } catch (err) { toast(`Cloud reset failed: ${err.message}`); }
+    }
     state.receiptThumbCache.clear();
     await loadData();
     render();
-    toast('All local data cleared');
+    toast(alsoCloud ? 'Local & Cloudflare data cleared' : 'All local data cleared');
+  });
+
+  // Cloudflare Cloud Sync controls
+  const btnConnect = document.getElementById('btnCloudConnect');
+  if (btnConnect) btnConnect.addEventListener('click', async () => {
+    const url = (document.getElementById('cloudUrlInput')?.value || '').trim().replace(/\/+$/, '');
+    const passcode = (document.getElementById('cloudPassInput')?.value || '').trim();
+    if (!url || !passcode) {
+      toast('Enter both your Worker URL and Sync Passcode');
+      return;
+    }
+    btnConnect.disabled = true;
+    btnConnect.textContent = 'Testing…';
+    try {
+      await testCloudConnection(url, passcode);
+      saveCloudConfig({ enabled: true, url, passcode, lastSyncAt: 0 });
+      toast('Cloudflare connected! Syncing now…');
+      await syncNow({ silent: false });
+    } catch (err) {
+      alert('Cloudflare connection failed: ' + err.message);
+      btnConnect.disabled = false;
+      btnConnect.textContent = 'Connect & Sync';
+    }
+  });
+
+  const btnSync = document.getElementById('btnCloudSyncNow');
+  if (btnSync) btnSync.addEventListener('click', () => syncNow({ silent: false }));
+
+  const btnDisc = document.getElementById('btnCloudDisconnect');
+  if (btnDisc) btnDisc.addEventListener('click', () => {
+    if (!confirm('Disconnect Cloudflare sync? Your data stays safe both locally and in Cloudflare.')) return;
+    clearCloudConfig();
+    state.syncStatus = '';
+    render();
+    toast('Disconnected from Cloudflare');
   });
 }
 
@@ -1428,9 +1642,12 @@ function initStaticControls() {
     const saved = await saveEntry(entryData, state.modalReceipt);
     if (state.modalReceipt && state.modalReceipt.dataUrl) {
       state.receiptThumbCache.set(saved.id, state.modalReceipt.dataUrl);
+      bgPush(pushReceipt(saved.id, saved.year, state.modalReceipt), 'receipt upload');
     } else if (state.modalReceipt === null) {
       state.receiptThumbCache.delete(saved.id);
+      bgPush(deleteRemoteReceipt(saved.id), 'receipt delete');
     }
+    bgPush(pushEntry(saved), 'entry');
 
     closeModal('entryModal');
     if (year !== state.year) {
@@ -1453,4 +1670,9 @@ function initStaticControls() {
   initStaticControls();
   await loadData();
   render();
+  // Silently pull latest Cloudflare state in background if connected
+  const cfg = getCloudConfig();
+  if (cfg.enabled && navigator.onLine) {
+    syncNow({ silent: true });
+  }
 })();

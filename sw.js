@@ -1,4 +1,4 @@
-const CACHE_NAME = 'myfiskal-v2';
+const CACHE_NAME = 'myfiskal-v3';
 const APP_SHELL = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const APP_SHELL = [
   './tax-data.js',
   './tax-engine.js',
   './db.js',
+  './cloud.js',
   './ocr.js',
   './app.js',
 ];

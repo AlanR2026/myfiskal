@@ -135,6 +135,33 @@ export async function getAllReceipts() {
   return reqPromise(tx.objectStore('receipts').getAll());
 }
 
+export async function getAllReceiptKeys() {
+  const db = await openDB();
+  const tx = db.transaction('receipts', 'readonly');
+  return reqPromise(tx.objectStore('receipts').getAllKeys());
+}
+
+export async function putRawProfile(profile) {
+  const db = await openDB();
+  const tx = db.transaction('profiles', 'readwrite');
+  tx.objectStore('profiles').put({ ...getDefaultProfile(profile.year), ...profile, year: Number(profile.year) });
+  await txDone(tx);
+}
+
+export async function putRawEntry(entry) {
+  const db = await openDB();
+  const tx = db.transaction('entries', 'readwrite');
+  tx.objectStore('entries').put({ ...entry, year: Number(entry.year) });
+  await txDone(tx);
+}
+
+export async function putRawReceipt(receiptRecord) {
+  const db = await openDB();
+  const tx = db.transaction('receipts', 'readwrite');
+  tx.objectStore('receipts').put(receiptRecord);
+  await txDone(tx);
+}
+
 export async function exportBackup(includeImages = true) {
   const [profiles, entries, receipts] = await Promise.all([
     getAllProfiles(),
