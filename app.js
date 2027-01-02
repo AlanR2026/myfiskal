@@ -976,7 +976,7 @@ function viewMyTax(s) {
           <div class="card-header">
             <div>
               <h2 class="card-title">Backup &amp; Restore</h2>
-              <p class="card-sub">Keep a yearly `.json` copy in iCloud Drive / PC too</p>
+              <p class="card-sub">Keep a yearly .json copy in iCloud Drive / PC too</p>
             </div>
           </div>
           <div class="stack" style="gap:10px;">
